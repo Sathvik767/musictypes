@@ -1,167 +1,679 @@
-<!DOCTYPE html>
+# Next.js + FastAPI Music Classifier (with History UI)
 
-<html class="dark" lang="en"><head>
-<meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Classification History</title>
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
-<script>
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#6a25f4",
-                        "background-light": "#f6f5f8",
-                        "background-dark": "#161022",
-                    },
-                    fontFamily: {
-                        "display": ["Space Grotesk"]
-                    },
-                    borderRadius: {
-                        "DEFAULT": "1rem",
-                        "lg": "2rem",
-                        "xl": "3rem",
-                        "full": "9999px"
-                    },
-                },
-            },
-        }
-    </script>
-<style>
-        .material-symbols-outlined {
-            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-            font-size: 24px;
-        }
-    </style>
-<style>
-    body {
-      min-height: max(884px, 100dvh);
+A complete starter that turns your HTML mockup into a working website (Next.js + Tailwind) and a Python FastAPI backend with a simple scikit‑learn text model, SQLite persistence, and a REST API.
+
+---
+
+## Project structure
+
+```
+music-classifier/
+├─ frontend/               # Next.js 14 (App Router) + Tailwind
+│  ├─ app/
+│  │  ├─ api/
+│  │  │  └─ revalidate/route.ts
+│  │  ├─ globals.css
+│  │  ├─ layout.tsx
+│  │  └─ page.tsx
+│  ├─ components/
+│  │  └─ HistoryList.tsx
+│  ├─ lib/
+│  │  └─ api.ts
+│  ├─ public/
+│  │  └─ icons/material-symbols-outlined.css
+│  ├─ tailwind.config.ts
+│  ├─ postcss.config.js
+│  ├─ next.config.ts
+│  ├─ package.json
+│  └─ .env.local.example
+│
+├─ backend/               # FastAPI + SQLite + scikit-learn
+│  ├─ main.py
+│  ├─ database.py
+│  ├─ models.py
+│  ├─ schemas.py
+│  ├─ classifier.py
+│  ├─ seed.py
+│  ├─ requirements.txt
+│  └─ .env.example
+│
+├─ docker-compose.yml
+├─ Dockerfile.frontend
+└─ Dockerfile.backend
+```
+
+---
+
+## Frontend (Next.js + Tailwind)
+
+### `frontend/package.json`
+
+```json
+{
+  "name": "music-classifier-frontend",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "14.2.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "clsx": "2.1.1"
+  },
+  "devDependencies": {
+    "autoprefixer": "10.4.20",
+    "postcss": "8.4.47",
+    "tailwindcss": "3.4.13",
+    "typescript": "5.6.3"
+  }
+}
+```
+
+### `frontend/next.config.ts`
+
+```ts
+import type { NextConfig } from 'next'
+const nextConfig: NextConfig = {
+  experimental: { serverActions: { allowedOrigins: [process.env.NEXT_PUBLIC_BACKEND_URL ?? 'http://localhost:8000'] } },
+}
+export default nextConfig
+```
+
+### `frontend/postcss.config.js`
+
+```js
+module.exports = {
+  plugins: {
+    tailwindcss: {},
+    autoprefixer: {},
+  },
+}
+```
+
+### `frontend/tailwind.config.ts`
+
+```ts
+import type { Config } from 'tailwindcss'
+export default {
+  darkMode: 'class',
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        primary: '#6a25f4',
+        'background-light': '#f6f5f8',
+        'background-dark': '#161022',
+      },
+      fontFamily: {
+        display: ['Space Grotesk', 'system-ui', 'sans-serif'],
+      },
+      borderRadius: {
+        DEFAULT: '1rem',
+        lg: '2rem',
+        xl: '3rem',
+        full: '9999px',
+      },
+    },
+  },
+  plugins: [require('@tailwindcss/forms')],
+} satisfies Config
+```
+
+### `frontend/app/globals.css`
+
+```css
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap');
+@import url('/icons/material-symbols-outlined.css');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light dark; }
+html, body { height: 100%; }
+body { min-height: max(884px, 100dvh); }
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  font-size: 24px;
+}
+```
+
+### `frontend/public/icons/material-symbols-outlined.css`
+
+```css
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined');
+.material-symbols-outlined { font-family: 'Material Symbols Outlined'; }
+```
+
+### `frontend/app/layout.tsx`
+
+```tsx
+export const metadata = { title: 'Classification History' }
+import './globals.css'
+import { ReactNode } from 'react'
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en" className="dark">
+      <body className="bg-background-light dark:bg-background-dark font-display">
+        {children}
+      </body>
+    </html>
+  )
+}
+```
+
+### `frontend/lib/api.ts`
+
+```ts
+export type HistoryItem = {
+  id: number
+  title: string
+  artist: string
+  original_genre: string
+  predicted_subgenre: string
+  created_at: string
+  cover_url?: string
+}
+
+const BASE = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
+
+export async function fetchHistory(): Promise<HistoryItem[]> {
+  const res = await fetch(`${BASE}/history`, { cache: 'no-store' })
+  if (!res.ok) throw new Error('Failed to fetch history')
+  return res.json()
+}
+
+export async function classifySong(payload: { title: string; artist: string; original_genre: string; cover_url?: string }) {
+  const res = await fetch(`${BASE}/classify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) throw new Error('Failed to classify')
+  return res.json()
+}
+```
+
+### `frontend/components/HistoryList.tsx`
+
+```tsx
+'use client'
+import { useEffect, useMemo, useState } from 'react'
+import type { HistoryItem } from '@/lib/api'
+import { classifySong, fetchHistory } from '@/lib/api'
+import clsx from 'clsx'
+
+export default function HistoryList() {
+  const [q, setQ] = useState('')
+  const [items, setItems] = useState<HistoryItem[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    (async () => {
+      try { setItems(await fetchHistory()) } finally { setLoading(false) }
+    })()
+  }, [])
+
+  const filtered = useMemo(() => {
+    const s = q.toLowerCase()
+    return items.filter(i => `${i.title} ${i.artist}`.toLowerCase().includes(s))
+  }, [q, items])
+
+  async function handleDemoClassify() {
+    const sample = [
+      { title: 'Blinding Lights', artist: 'The Weeknd', original_genre: 'Pop', cover_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDEiF7wiV44LutPKlkWuU8yKhvej-tFEKq6E53itOV_naznBlWT4b-5__VWOdhgb_tOk0ZIbfGJTUi2Vze6rluucXNKUPGAU5bkrlwDn-M09k6-GdfgDNN7KR6ig1He9OnkbSfEfU9vFP24OLIJG8PK6MvMMXfo35JfSgyI1aAm8InrpLDKjMAmOKxJc9vtZSPHcnu7OCMaKiGCh4NRhopf3C4NtGks8zykuXbVqNhGfazOT19IyMU78PFEeWPZDlO5doT_5QtURtM' },
+      { title: 'Smells Like Teen Spirit', artist: 'Nirvana', original_genre: 'Rock', cover_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCU29cVkOmQZhU8tzGRlE449QcqAI8RTHLEZi4N3JBoWfjJgrlq_tK2DCGVTHXikEm08HxyJ8EqkjJrVMKkGP1BIy08Hy_zxA44bVxznJdO9vrB2xuBXmsp0gDXFomtnH1TX2A8BwUXsRw0CJe3w_6l4_pBRbNbJS3wPBVKGgprNEY4MFManMnSnL5GRjtHI15QF5uPZGgcbQFWfj83Pud-jj05BCkNljUvBpsjIleagtZXL2n3bIdnXnzVHNGDYzjX63u6TsOfjNA' },
+      { title: 'Levitating', artist: 'Dua Lipa', original_genre: 'Pop', cover_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDLrhzbMDvp2KVrNxt5_inR_xMgjaVWzId5yf9EpbuZHQS__V4csZF1RILyUAEs0gKizCXkI9myFkBENf9061BVk74S0PeDGjnwH0XuelsKQ0ArqhCoIdSSS_ahEknWSK-SkkVnlCw7csoSLuVpXXpCMksFP7HgkjKclL8662adEFXg2qJASswyu2sDUecmShHEBmZYT2YNb6k0FFRPKRSRCFTBMcaX3MinrM0jsGJRHHL5-2aviB4j-DBJ_FWGRRorJSNQufxDHL0' },
+      { title: 'Take Five', artist: 'Dave Brubeck Quartet', original_genre: 'Jazz', cover_url: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAX1ZxNoHc-BCCm9VAgY_SSDQcb2L_lv2jNOygHfxzWYs4acwcGvr2Ar6UspazmvPezx-Zn_B3x63IQTnfdTptkVorwTVsZOGt9O-TxAN-BB43WEuRvYfpRsmq14e0wPVunxNYprmKBV9NpM0A-XPDJniNfV95CVfD3J91EZuIEwcqHgItDoMbxic74EPyRrYqUyMRSLRCIbsy8nBcYKQuK3Lu1N0plrk-g9cDamx-UV0X9M1tDBALl7qiPtQWyMIJ52tZmDYqv-ME' },
+    ]
+    for (const s of sample) {
+      await classifySong(s)
     }
-  </style>
-  </head>
-<body class="bg-background-light dark:bg-background-dark font-display">
-<div class="relative mx-auto flex h-auto min-h-screen w-full max-w-md flex-col bg-background-light dark:bg-background-dark group/design-root overflow-x-hidden">
-<!-- Top App Bar -->
-<div class="flex items-center bg-background-light dark:bg-background-dark p-4 pb-2 justify-between sticky top-0 z-10">
-<h2 class="text-slate-900 dark:text-white text-2xl font-bold leading-tight tracking-[-0.015em] flex-1">History</h2>
-<div class="text-slate-500 dark:text-white/80 flex size-12 shrink-0 items-center justify-end">
-<span class="material-symbols-outlined">more_vert</span>
-</div>
-</div>
-<!-- Search Bar -->
-<div class="px-4 py-3 sticky top-[72px] bg-background-light dark:bg-background-dark z-10">
-<label class="flex flex-col min-w-40 h-12 w-full">
-<div class="flex w-full flex-1 items-stretch rounded-full h-full">
-<div class="text-slate-400 dark:text-slate-400 flex border-none bg-slate-200 dark:bg-white/10 items-center justify-center pl-4 rounded-l-full border-r-0">
-<span class="material-symbols-outlined">search</span>
-</div>
-<input class="form-input flex w-full min-w-0 flex-1 resize-none overflow-hidden rounded-full text-slate-900 dark:text-white focus:outline-0 focus:ring-0 border-none bg-slate-200 dark:bg-white/10 focus:border-none h-full placeholder:text-slate-400 dark:placeholder:text-slate-400 px-4 rounded-l-none border-l-0 pl-2 text-base font-normal leading-normal" placeholder="Search by title or artist..." value=""/>
-</div>
-</label>
-</div>
-<!-- Filter Chips -->
-<div class="flex gap-3 px-4 pb-4 overflow-x-auto">
-<button class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-primary pl-4 pr-3 text-white">
-<p class="text-sm font-medium leading-normal">All</p>
-</button>
-<button class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 dark:bg-white/10 pl-4 pr-3 text-slate-600 dark:text-slate-300">
-<p class="text-sm font-medium leading-normal">Genre</p>
-<span class="material-symbols-outlined text-base">expand_more</span>
-</button>
-<button class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 dark:bg-white/10 pl-4 pr-3 text-slate-600 dark:text-slate-300">
-<p class="text-sm font-medium leading-normal">Date Range</p>
-<span class="material-symbols-outlined text-base">expand_more</span>
-</button>
-<button class="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 dark:bg-white/10 pl-4 pr-3 text-slate-600 dark:text-slate-300">
-<p class="text-sm font-medium leading-normal">Artist</p>
-<span class="material-symbols-outlined text-base">expand_more</span>
-</button>
-</div>
-<!-- List Items -->
-<div class="flex flex-col gap-1 px-4 pb-4">
-<!-- List Item 1 -->
-<div class="flex gap-4 bg-transparent p-3 justify-between items-center rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 cursor-pointer">
-<div class="flex items-center gap-4">
-<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-lg size-[60px]" data-alt="Album art for Blinding Lights" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuDEiF7wiV44LutPKlkWuU8yKhvej-tFEKq6E53itOV_naznBlWT4b-5__VWOdhgb_tOk0ZIbfGJTUi2Vze6rluucXNKUPGAU5bkrlwDn-M09k6-GdfgDNN7KR6ig1He9OnkbSfEfU9vFP24OLIJG8PK6MvMMXfo35JfSgyI1aAm8InrpLDKjMAmOKxJc9vtZSPHcnu7OCMaKiGCh4NRhopf3C4NtGks8zykuXbVqNhGfazOT19IyMU78PFEeWPZDlO5doT_5QtURtM");'></div>
-<div class="flex flex-1 flex-col justify-center">
-<p class="text-slate-900 dark:text-white text-base font-bold leading-normal">Blinding Lights</p>
-<p class="text-slate-500 dark:text-slate-400 text-sm font-normal leading-normal">The Weeknd</p>
-<p class="text-slate-500 dark:text-slate-400 text-xs font-normal leading-normal pt-1">Original: Pop</p>
-</div>
-</div>
-<div class="flex flex-col items-end gap-2 shrink-0">
-<div class="flex h-7 shrink-0 items-center justify-center gap-x-2 rounded-full bg-primary/20 px-3">
-<p class="text-primary text-xs font-medium leading-normal">Synth-pop</p>
-</div>
-<p class="text-slate-400 dark:text-slate-500 text-xs font-normal leading-normal">2 days ago</p>
-</div>
-</div>
-<!-- List Item 2 -->
-<div class="flex gap-4 bg-transparent p-3 justify-between items-center rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 cursor-pointer">
-<div class="flex items-center gap-4">
-<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-lg size-[60px]" data-alt="Album art for Smells Like Teen Spirit" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuCU29cVkOmQZhU8tzGRlE449QcqAI8RTHLEZi4N3JBoWfjJgrlq_tK2DCGVTHXikEm08HxyJ8EqkjJrVMKkGP1BIy08Hy_zxA44bVxznJdO9vrB2xuBXmsp0gDXFomtnH1TX2A8BwUXsRw0CJe3w_6l4_pBRbNbJS3wPBVKGgprNEY4MFManMnSnL5GRjtHI15QF5uPZGgcbQFWfj83Pud-jj05BCkNljUvBpsjIleagtZXL2n3bIdnXnzVHNGDYzjX63u6TsOfjNA");'></div>
-<div class="flex flex-1 flex-col justify-center">
-<p class="text-slate-900 dark:text-white text-base font-bold leading-normal">Smells Like Teen Spirit</p>
-<p class="text-slate-500 dark:text-slate-400 text-sm font-normal leading-normal">Nirvana</p>
-<p class="text-slate-500 dark:text-slate-400 text-xs font-normal leading-normal pt-1">Original: Rock</p>
-</div>
-</div>
-<div class="flex flex-col items-end gap-2 shrink-0">
-<div class="flex h-7 shrink-0 items-center justify-center gap-x-2 rounded-full bg-orange-500/20 px-3">
-<p class="text-orange-500 text-xs font-medium leading-normal">Grunge</p>
-</div>
-<p class="text-slate-400 dark:text-slate-500 text-xs font-normal leading-normal">1 week ago</p>
-</div>
-</div>
-<!-- List Item 3 -->
-<div class="flex gap-4 bg-transparent p-3 justify-between items-center rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 cursor-pointer">
-<div class="flex items-center gap-4">
-<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-lg size-[60px]" data-alt="Album art for Levitating" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuDLrhzbMDvp2KVrNxt5_inR_xMgjaVWzId5yf9EpbuZHQS__V4csZF1RILyUAEs0gKizCXkI9myFkBENf9061BVk74S0PeDGjnwH0XuelsKQ0ArqhCoIdSSS_ahEknWSK-SkkVnlCw7csoSLuVpXXpCMksFP7HgkjKclL8662adEFXg2qJASswyu2sDUecmShHEBmZYT2YNb6k0FFRPKRSRCFTBMcaX3MinrM0jsGJRHHL5-2aviB4j-DBJ_FWGRRorJSNQufxDHL0");'></div>
-<div class="flex flex-1 flex-col justify-center">
-<p class="text-slate-900 dark:text-white text-base font-bold leading-normal">Levitating</p>
-<p class="text-slate-500 dark:text-slate-400 text-sm font-normal leading-normal">Dua Lipa</p>
-<p class="text-slate-500 dark:text-slate-400 text-xs font-normal leading-normal pt-1">Original: Pop</p>
-</div>
-</div>
-<div class="flex flex-col items-end gap-2 shrink-0">
-<div class="flex h-7 shrink-0 items-center justify-center gap-x-2 rounded-full bg-pink-500/20 px-3">
-<p class="text-pink-500 text-xs font-medium leading-normal">Disco-pop</p>
-</div>
-<p class="text-slate-400 dark:text-slate-500 text-xs font-normal leading-normal">2 weeks ago</p>
-</div>
-</div>
-<!-- List Item 4 -->
-<div class="flex gap-4 bg-transparent p-3 justify-between items-center rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 cursor-pointer">
-<div class="flex items-center gap-4">
-<div class="bg-center bg-no-repeat aspect-square bg-cover rounded-lg size-[60px]" data-alt="Album art for Take Five" style='background-image: url("https://lh3.googleusercontent.com/aida-public/AB6AXuAX1ZxNoHc-BCCm9VAgY_SSDQcb2L_lv2jNOygHfxzWYs4acwcGvr2Ar6UspazmvPezx-Zn_B3x63IQTnfdTptkVorwTVsZOGt9O-TxAN-BB43WEuRvYfpRsmq14e0wPVunxNYprmKBV9NpM0A-XPDJniNfV95CVfD3J91EZuIEwcqHgItDoMbxic74EPyRrYqUyMRSLRCIbsy8nBcYKQuK3Lu1N0plrk-g9cDamx-UV0X9M1tDBALl7qiPtQWyMIJ52tZmDYqv-ME");'></div>
-<div class="flex flex-1 flex-col justify-center">
-<p class="text-slate-900 dark:text-white text-base font-bold leading-normal">Take Five</p>
-<p class="text-slate-500 dark:text-slate-400 text-sm font-normal leading-normal">Dave Brubeck Quartet</p>
-<p class="text-slate-500 dark:text-slate-400 text-xs font-normal leading-normal pt-1">Original: Jazz</p>
-</div>
-</div>
-<div class="flex flex-col items-end gap-2 shrink-0">
-<div class="flex h-7 shrink-0 items-center justify-center gap-x-2 rounded-full bg-cyan-500/20 px-3">
-<p class="text-cyan-500 text-xs font-medium leading-normal">Cool Jazz</p>
-</div>
-<p class="text-slate-400 dark:text-slate-500 text-xs font-normal leading-normal">1 month ago</p>
-</div>
-</div>
-<!-- Empty State Example (commented out) -->
-<!--
-            <div class="flex flex-col items-center justify-center text-center py-24 px-8">
-                <div class="flex items-center justify-center size-24 bg-slate-200 dark:bg-white/10 rounded-full mb-6">
-                    <span class="material-symbols-outlined text-4xl text-slate-400 dark:text-slate-500">music_off</span>
-                </div>
-                <h3 class="text-slate-900 dark:text-white text-lg font-bold mb-1">No Classifications Yet</h3>
-                <p class="text-slate-500 dark:text-slate-400 text-sm">Start classifying songs to see your history here.</p>
+    setItems(await fetchHistory())
+  }
+
+  return (
+    <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col overflow-x-hidden bg-background-light dark:bg-background-dark">
+      {/* Top App Bar */}
+      <div className="sticky top-0 z-10 flex items-center justify-between bg-background-light p-4 pb-2 dark:bg-background-dark">
+        <h2 className="flex-1 text-2xl font-bold leading-tight tracking-[-0.015em] text-slate-900 dark:text-white">History</h2>
+        <div className="flex size-12 shrink-0 items-center justify-end text-slate-500 dark:text-white/80">
+          <span className="material-symbols-outlined">more_vert</span>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="sticky top-[72px] z-10 bg-background-light px-4 py-3 dark:bg-background-dark">
+        <label className="flex h-12 w-full min-w-40 flex-col">
+          <div className="flex h-full w-full items-stretch rounded-full">
+            <div className="flex items-center justify-center rounded-l-full border-r-0 bg-slate-200 pl-4 text-slate-400 dark:bg-white/10 dark:text-slate-400">
+              <span className="material-symbols-outlined">search</span>
             </div>
-            -->
-</div>
-</div>
-</body></html>
+            <input
+              className="form-input h-full w-full min-w-0 flex-1 resize-none overflow-hidden rounded-l-none rounded-full border-none bg-slate-200 px-4 pl-2 text-base font-normal leading-normal text-slate-900 placeholder:text-slate-400 focus:border-none focus:outline-0 focus:ring-0 dark:bg-white/10 dark:text-white dark:placeholder:text-slate-400"
+              placeholder="Search by title or artist..."
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+        </label>
+      </div>
+
+      {/* Filter Chips */}
+      <div className="flex gap-3 overflow-x-auto px-4 pb-4">
+        <button className="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-primary pl-4 pr-3 text-white">
+          <p className="text-sm font-medium leading-normal">All</p>
+        </button>
+        <button className="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 pl-4 pr-3 text-slate-600 dark:bg-white/10 dark:text-slate-300">
+          <p className="text-sm font-medium leading-normal">Genre</p>
+          <span className="material-symbols-outlined text-base">expand_more</span>
+        </button>
+        <button className="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 pl-4 pr-3 text-slate-600 dark:bg-white/10 dark:text-slate-300">
+          <p className="text-sm font-medium leading-normal">Date Range</p>
+          <span className="material-symbols-outlined text-base">expand_more</span>
+        </button>
+        <button className="flex h-10 shrink-0 items-center justify-center gap-x-2 rounded-full bg-slate-200 pl-4 pr-3 text-slate-600 dark:bg-white/10 dark:text-slate-300">
+          <p className="text-sm font-medium leading-normal">Artist</p>
+          <span className="material-symbols-outlined text-base">expand_more</span>
+        </button>
+      </div>
+
+      {/* List Items */}
+      <div className="flex flex-col gap-1 px-4 pb-4">
+        {loading ? (
+          <p className="px-3 py-6 text-sm text-slate-500">Loading…</p>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-8 py-24 text-center">
+            <div className="mb-6 flex size-24 items-center justify-center rounded-full bg-slate-200 dark:bg-white/10">
+              <span className="material-symbols-outlined text-4xl text-slate-400 dark:text-slate-500">music_off</span>
+            </div>
+            <h3 className="mb-1 text-lg font-bold text-slate-900 dark:text-white">No Classifications Yet</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Try adding some songs.</p>
+          </div>
+        ) : (
+          filtered.map((it) => (
+            <div key={it.id} className="flex cursor-pointer items-center justify-between gap-4 rounded-lg bg-transparent p-3 hover:bg-slate-200/50 dark:hover:bg-white/5">
+              <div className="flex items-center gap-4">
+                <div class="size-[60px] aspect-square rounded-lg bg-cover bg-center bg-no-repeat" style="background-image: url('');"></div>
+<div class="flex flex-1 flex-col justify-center">
+                <div className="flex flex-1 flex-col justify-center">
+                  <p className="text-base font-bold leading-normal text-slate-900 dark:text-white">{it.title}</p>
+                  <p className="text-sm font-normal leading-normal text-slate-500 dark:text-slate-400">{it.artist}</p>
+                  <p className="pt-1 text-xs font-normal leading-normal text-slate-500 dark:text-slate-400">Original: {it.original_genre}</p>
+                </div>
+              </div>
+              <div className="shrink-0 flex-col items-end gap-2">
+                <div className={clsx('flex h-7 items-center justify-center gap-x-2 rounded-full px-3',
+                  it.predicted_subgenre.toLowerCase().includes('grunge') && 'bg-orange-500/20 text-orange-500',
+                  it.predicted_subgenre.toLowerCase().includes('disco') && 'bg-pink-500/20 text-pink-500',
+                  it.predicted_subgenre.toLowerCase().includes('jazz') && 'bg-cyan-500/20 text-cyan-500',
+                  it.predicted_subgenre.toLowerCase().includes('synth') && 'bg-primary/20 text-primary'
+                )}>
+                  <p className="text-xs font-medium leading-normal">{it.predicted_subgenre}</p>
+                </div>
+                <p className="text-right text-xs font-normal leading-normal text-slate-400 dark:text-slate-500">{new Date(it.created_at).toLocaleString()}</p>
+              </div>
+            </div>
+          ))
+        )}
+
+        <button onClick={handleDemoClassify} className="mx-auto mt-6 w-fit rounded-full bg-primary px-5 py-2 text-sm font-medium text-white">
+          Add demo songs
+        </button>
+      </div>
+    </div>
+  )
+}
+```
+
+### `frontend/app/page.tsx`
+
+```tsx
+import dynamic from 'next/dynamic'
+const HistoryList = dynamic(() => import('@/components/HistoryList'), { ssr: false })
+
+export default function Page() {
+  return <HistoryList />
+}
+```
+
+### `frontend/app/api/revalidate/route.ts` (optional cache buster)
+
+```ts
+export async function POST() { return Response.json({ revalidated: true }) }
+```
+
+### `frontend/.env.local.example`
+
+```
+NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+```
+
+---
+
+## Backend (FastAPI + SQLite + scikit‑learn)
+
+### `backend/requirements.txt`
+
+```
+fastapi==0.115.0
+uvicorn==0.30.6
+pydantic==2.9.2
+SQLAlchemy==2.0.36
+python-dotenv==1.0.1
+scikit-learn==1.5.2
+joblib==1.4.2
+```
+
+### `backend/database.py`
+
+```py
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+import os
+
+DB_URL = os.getenv('DATABASE_URL', 'sqlite:///./data.db')
+engine = create_engine(DB_URL, connect_args={"check_same_thread": False} if DB_URL.startswith('sqlite') else {})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+```
+
+### `backend/models.py`
+
+```py
+from sqlalchemy import Column, Integer, String, DateTime, func
+from .database import Base
+
+class Classification(Base):
+    __tablename__ = 'classifications'
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, index=True)
+    artist = Column(String, index=True)
+    original_genre = Column(String)
+    predicted_subgenre = Column(String)
+    cover_url = Column(String)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+```
+
+### `backend/schemas.py`
+
+```py
+from pydantic import BaseModel
+from datetime import datetime
+
+class ClassifyIn(BaseModel):
+    title: str
+    artist: str
+    original_genre: str
+    cover_url: str | None = None
+
+class ClassificationOut(BaseModel):
+    id: int
+    title: str
+    artist: str
+    original_genre: str
+    predicted_subgenre: str
+    created_at: datetime
+    cover_url: str | None = None
+
+    class Config:
+        from_attributes = True
+```
+
+### `backend/classifier.py`
+
+```py
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
+
+# A tiny demo model trained on a few song/genre pairs. Replace with your real dataset later.
+TRAIN_X = [
+    'blinding lights the weeknd pop',
+    'take on me a-ha pop synth',
+    'smells like teen spirit nirvana rock',
+    'alive pearl jam rock',
+    'levitating dua lipa pop',
+    'dance the night dua lipa pop',
+    'take five dave brubeck jazz',
+    'so what miles davis jazz',
+]
+TRAIN_Y = [
+    'Synth-pop',
+    'Synth-pop',
+    'Grunge',
+    'Grunge',
+    'Disco-pop',
+    'Disco-pop',
+    'Cool Jazz',
+    'Cool Jazz',
+]
+
+pipe = Pipeline([
+    ('tfidf', TfidfVectorizer(ngram_range=(1,2))),
+    ('clf', LogisticRegression(max_iter=1000))
+])
+pipe.fit(TRAIN_X, TRAIN_Y)
+
+GENRE_FALLBACK = {
+    'pop': 'Disco-pop',
+    'rock': 'Grunge',
+    'jazz': 'Cool Jazz'
+}
+
+def predict_subgenre(title: str, artist: str, original_genre: str) -> str:
+    text = f"{title} {artist} {original_genre}".lower()
+    try:
+        pred = pipe.predict([text])[0]
+        return str(pred)
+    except Exception:
+        return GENRE_FALLBACK.get(original_genre.lower(), 'Unknown')
+```
+
+### `backend/main.py`
+
+```py
+from fastapi import FastAPI, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from .database import Base, engine, get_db
+from .models import Classification
+from .schemas import ClassifyIn, ClassificationOut
+from .classifier import predict_subgenre
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title='Music Classifier API')
+
+origins = ['*']  # For dev. Tighten in prod.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=['*'],
+    allow_headers=['*'],
+)
+
+@app.get('/health')
+async def health():
+    return {'status': 'ok'}
+
+@app.get('/history', response_model=list[ClassificationOut])
+async def history(db: Session = Depends(get_db)):
+    return db.query(Classification).order_by(Classification.id.desc()).all()
+
+@app.post('/classify', response_model=ClassificationOut)
+async def classify(payload: ClassifyIn, db: Session = Depends(get_db)):
+    sub = predict_subgenre(payload.title, payload.artist, payload.original_genre)
+    row = Classification(
+        title=payload.title,
+        artist=payload.artist,
+        original_genre=payload.original_genre,
+        predicted_subgenre=sub,
+        cover_url=payload.cover_url or ''
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+```
+
+### `backend/seed.py` (optional quick seed)
+
+```py
+import requests
+
+API = 'http://localhost:8000/classify'
+items = [
+  {"title":"Blinding Lights","artist":"The Weeknd","original_genre":"Pop"},
+  {"title":"Smells Like Teen Spirit","artist":"Nirvana","original_genre":"Rock"},
+  {"title":"Levitating","artist":"Dua Lipa","original_genre":"Pop"},
+  {"title":"Take Five","artist":"Dave Brubeck Quartet","original_genre":"Jazz"}
+]
+for it in items:
+    print(requests.post(API, json=it).json())
+```
+
+### `backend/.env.example`
+
+```
+DATABASE_URL=sqlite:///./data.db
+```
+
+---
+
+## Docker & Dev setup
+
+### `docker-compose.yml`
+
+```yaml
+version: '3.9'
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../Dockerfile.backend
+    environment:
+      - DATABASE_URL=sqlite:///./data.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../Dockerfile.frontend
+    environment:
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+```
+
+### `Dockerfile.backend`
+
+```dockerfile
+FROM python:3.11-slim
+WORKDIR /app
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/ .
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+```
+
+### `Dockerfile.frontend`
+
+```dockerfile
+FROM node:20-alpine
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm install
+COPY frontend/ .
+EXPOSE 3000
+CMD ["npm", "run", "dev"]
+```
+
+---
+
+## Local (non‑Docker) quick start
+
+1. **Backend**
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+API runs at [http://localhost:8000](http://localhost:8000)
+
+2. **Frontend**
+
+```bash
+cd frontend
+cp .env.local.example .env.local
+npm install
+npm run dev
+```
+
+Web runs at [http://localhost:3000](http://localhost:3000)
+
+Click **“Add demo songs”** to create sample classifications using the Python model.
+
+---
+
+## Notes & Next steps
+
+* The ML part is a tiny TF‑IDF + LogisticRegression trained on a few examples (see `classifier.py`). Replace `TRAIN_X/TRAIN_Y` with your dataset or load a saved model (`joblib.load`).
+* Lock down CORS and configure `NEXT_PUBLIC_BACKEND_URL` for deployment.
+* For production: run `npm run build && npm start` on the frontend and set `--workers` for uvicorn or use Gunicorn.
+* Persist SQLite to a mounted volume in Docker if needed.
+{filtered.map((it) => (
+    <div key={it.id} className="flex cursor-pointer items-center justify-between gap-4 rounded-lg bg-transparent p-3 hover:bg-slate-200/50 dark:hover:bg-white/5">
+        <div className="flex items-center gap-4">
+            <div
+                className="w-[60px] aspect-square rounded-lg bg-cover bg-center bg-no-repeat"
+                <div style="background-image: url('your-image-url-here');"></div>
+            />
+            <div className="flex flex-1 flex-col justify-center">
+                <p className="text-base font-bold leading-normal text-slate-900 dark:text-white">{it.title}</p>
+                <p className="text-sm font-normal leading-normal text-slate-500 dark:text-slate-400">{it.artist}</p>
+                <p className="pt-1 text-xs font-normal leading-normal text-slate-500 dark:text-slate-400">Original: {it.original_genre}</p>
+            </div>
+        </div>
+
+        <div className="shrink-0 flex flex-col items-end gap-2">
+            <div className={clsx(
+                'flex h-7 items-center justify-center gap-x-2 rounded-full px-3',
+                it.predicted_subgenre.toLowerCase().includes('grunge') && 'bg-orange-500/20 text-orange-500',
+                it.predicted_subgenre.toLowerCase().includes('disco') && 'bg-pink-500/20 text-pink-500',
+                it.predicted_subgenre.toLowerCase().includes('jazz') && 'bg-cyan-500/20 text-cyan-500',
+                it.predicted_subgenre.toLowerCase().includes('synth') && 'bg-primary/20 text-primary'
+            )}>
+                <p className="text-xs font-medium leading-normal">{it.predicted_subgenre}</p>
+            </div>
+            <p className="text-right text-xs font-normal leading-normal text-slate-400 dark:text-slate-500">{new Date(it.created_at).toLocaleString()}
+
+            </p>
+        </div>
+    </div>
+))}
+```
